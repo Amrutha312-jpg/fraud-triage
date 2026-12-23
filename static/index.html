@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>FraudTriage</title>
+<style>
+:root{color-scheme:light dark}body{font:15px system-ui;max-width:900px;margin:auto;padding:16px}
+input,select,button{font:inherit;padding:8px;margin:3px}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #8886;padding:8px;text-align:left}
+.APPROVE{border-left:6px solid #2e8b57}.REVIEW{border-left:6px solid #d4a017}.BLOCK{border-left:6px solid #c0392b}
+</style>
+<h1>FraudTriage</h1><p>Check a payment, read why it was flagged, then record your verdict.</p>
+<form id="f">
+<input name="customer" placeholder="Customer ID" required>
+<input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount (₹)" required>
+<input name="city" placeholder="City" required>
+<input name="timestamp" type="datetime-local" required>
+<button>Check payment</button></form>
+<p id="msg" role="status"></p>
+<label>Show <select id="filter"><option value="">All</option><option>APPROVE</option><option>REVIEW</option><option>BLOCK</option></select></label>
+<div class="wrap"><table><thead><tr><th>Customer<th>Amount<th>City<th>Result<th>Reasons<th>Verdict</tr></thead><tbody id="rows"></tbody></table></div>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url,method,body){
+  const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:body&&JSON.stringify(body)});
+  if(!r.ok) throw new Error("Request failed ("+r.status+"). Check the values.");
+  return r.json();
+}
+async function load(){
+  const d=$("filter").value, list=await api("/api/transactions"+(d?"?decision="+d:""));
+  $("rows").replaceChildren(...list.map(t=>{
+    const tr=document.createElement("tr");
+    for(const v of [t.customer,"₹"+t.amount,t.city,t.decision+" "+t.score,t.reasons.join("; ")||"No warning signs"]){
+      tr.insertCell().textContent=v;   // textContent prevents XSS
+    }
+    tr.cells[0].className=t.decision;
+    const cell=tr.insertCell(); cell.textContent=t.verdict||"";
+    for(const v of ["fraud","legit"]){
+      const b=document.createElement("button"); b.textContent=v;
+      b.onclick=()=>api("/api/transactions/"+t.id,"PATCH",{verdict:v}).then(load).catch(show);
+      cell.append(b);
+    }
+    return tr;
+  }));
+}
+const show=e=>$("msg").textContent=e.message;
+$("f").onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const r=await api("/api/transactions","POST",Object.fromEntries(new FormData(e.target)));
+    $("msg").textContent=r.decision+" (score "+r.score+")"; await load();
+  }catch(err){show(err)}
+};
+$("filter").onchange=()=>load().catch(show); load().catch(show);
+</script></html>
